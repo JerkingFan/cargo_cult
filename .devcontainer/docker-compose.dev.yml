@@ -1,0 +1,51 @@
+version: '3.8'
+
+# Docker Compose для Dev Container
+# Используется для разработки внутри контейнера
+
+services:
+  # Dev Container - основной сервис для разработки
+  devcontainer:
+    image: mcr.microsoft.com/devcontainers/typescript-node:20
+    container_name: cargo-devcontainer
+    volumes:
+      - ..:/workspace:cached
+      # Named volumes для node_modules (опционально, для ускорения)
+      - node-modules:/workspace/node_modules
+      - api-gateway-modules:/workspace/services/api-gateway/node_modules
+      - route-optimization-modules:/workspace/services/route-optimization/node_modules
+      - delivery-points-modules:/workspace/services/delivery-points/node_modules
+      - vehicles-modules:/workspace/services/vehicles/node_modules
+      - routing-modules:/workspace/services/routing/node_modules
+      - shared-modules:/workspace/shared/node_modules
+    command: sleep infinity
+    networks:
+      - cargo-network
+    environment:
+      - NODE_ENV=development
+      - LOG_LEVEL=debug
+      - REDIS_URL=redis://redis:6379
+      - RABBITMQ_URL=amqp://cargo:cargo123@rabbitmq:5672
+      - API_BASE_URL=http://localhost:3000
+      - DELIVERY_POINTS_SERVICE_URL=http://delivery-points:3001
+      - VEHICLES_SERVICE_URL=http://vehicles:3002
+      - ROUTE_OPTIMIZATION_SERVICE_URL=http://route-optimization:3003
+      - ROUTING_SERVICE_URL=http://routing:3004
+      - ML_SERVICE_URL=http://ml-service:8008
+    # Зависимости опциональны - сервисы могут быть запущены отдельно через docker-compose up
+    # depends_on убран, чтобы избежать проблем при сборке
+
+volumes:
+  node-modules:
+  api-gateway-modules:
+  route-optimization-modules:
+  delivery-points-modules:
+  vehicles-modules:
+  routing-modules:
+  shared-modules:
+
+networks:
+  cargo-network:
+    # Сеть будет объединена с сетью из основного docker-compose.yml
+    # Docker Compose автоматически объединит сети с одинаковым именем
+    external: false

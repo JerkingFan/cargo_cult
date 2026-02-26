@@ -1,0 +1,308 @@
+services:
+  # ============================================
+  # ИНФРАСТРУКТУРНЫЕ СЕРВИСЫ
+  # ============================================
+
+  # Redis для кэширования и сессий
+  redis:
+    image: redis:7-alpine
+    container_name: cargo-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+      - ./docker/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    command: redis-server /usr/local/etc/redis/redis.conf
+    networks:
+      - cargo-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  # RabbitMQ для очередей сообщений
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: cargo-rabbitmq
+    ports:
+      - "5672:5672"      # AMQP порт
+      - "15672:15672"    # Management UI
+    environment:
+      RABBITMQ_DEFAULT_USER: cargo
+      RABBITMQ_DEFAULT_PASS: cargo123
+      RABBITMQ_DEFAULT_VHOST: /
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+      - ./docker/rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
+    networks:
+      - cargo-network
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  # PostgreSQL (опционально, если не используем Supabase)
+  postgres:
+    image: postgres:15-alpine
+    container_name: cargo-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: cargo
+      POSTGRES_USER: cargo
+      POSTGRES_PASSWORD: cargo123
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - cargo-network
+    profiles:
+      - local-db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cargo"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  # ============================================
+  # МИКРОСЕРВИСЫ
+  # ============================================
+
+  # API Gateway - единая точка входа
+  api-gateway:
+    build:
+      context: .
+      dockerfile: ./services/api-gateway/Dockerfile
+    container_name: cargo-api-gateway
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=${NODE_ENV:-development}
+      - PORT=3000
+      - API_BASE_URL=http://localhost:3000
+      - REDIS_URL=redis://redis:6379
+      - RABBITMQ_URL=amqp://cargo:cargo123@rabbitmq:5672
+      - DELIVERY_POINTS_SERVICE_URL=http://delivery-points:3001
+      - VEHICLES_SERVICE_URL=http://vehicles:3002
+      - ROUTE_OPTIMIZATION_SERVICE_URL=http://route-optimization:3003
+      - ROUTING_SERVICE_URL=http://routing:3004
+      - ML_SERVICE_URL=http://ml-service:8008
+      - RATE_LIMIT_ENABLED=${RATE_LIMIT_ENABLED:-true}
+      - RATE_LIMIT_WINDOW_MS=${RATE_LIMIT_WINDOW_MS:-60000}
+      - RATE_LIMIT_MAX_REQUESTS=${RATE_LIMIT_MAX_REQUESTS:-100}
+    depends_on:
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - cargo-network
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    restart: unless-stopped
+
+  # Delivery Points Service - управление точками доставки
+  delivery-points:
+    build:
+      context: .
+      dockerfile: ./services/delivery-points/Dockerfile
+    container_name: cargo-delivery-points
+    ports:
+      - "3001:3001"
+    environment:
+      - NODE_ENV=${NODE_ENV:-development}
+      - PORT=3001
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_KEY=${SUPABASE_KEY}
+      - REDIS_URL=redis://redis:6379
+      - CACHE_TTL=${CACHE_TTL:-3600}
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - cargo-network
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3001/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
+  # Vehicles Service - управление транспортными средствами
+  vehicles:
+    build:
+      context: .
+      dockerfile: ./services/vehicles/Dockerfile
+    container_name: cargo-vehicles
+    ports:
+      - "3002:3002"
+    environment:
+      - NODE_ENV=${NODE_ENV:-development}
+      - PORT=3002
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_KEY=${SUPABASE_KEY}
+      - REDIS_URL=redis://redis:6379
+      - CACHE_TTL=${CACHE_TTL:-3600}
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - cargo-network
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3002/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
+  # Route Optimization Service - оптимизация маршрутов
+  route-optimization:
+    build:
+      context: .
+      dockerfile: ./services/route-optimization/Dockerfile
+    container_name: cargo-route-optimization
+    ports:
+      - "3003:3003"
+    environment:
+      - NODE_ENV=${NODE_ENV:-development}
+      - PORT=3003
+      - REDIS_URL=redis://redis:6379
+      - RABBITMQ_URL=amqp://cargo:cargo123@rabbitmq:5672
+      - CACHE_TTL=${CACHE_TTL:-3600}
+      - MAX_ITERATIONS=${MAX_ITERATIONS:-1000}
+    depends_on:
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - cargo-network
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3003/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
+  # Routing Service - интеграция с OSRM
+  routing:
+    build:
+      context: .
+      dockerfile: ./services/routing/Dockerfile
+    container_name: cargo-routing
+    ports:
+      - "3004:3004"
+    environment:
+      - NODE_ENV=${NODE_ENV:-development}
+      - PORT=3004
+      - OSRM_URL=${OSRM_URL:-https://router.project-osrm.org}
+      - OSRM_LOCAL_URL=${OSRM_LOCAL_URL:-http://localhost:5001}
+      - REDIS_URL=redis://redis:6379
+      - CACHE_TTL=${CACHE_TTL:-3600}
+      - REQUEST_TIMEOUT=${REQUEST_TIMEOUT:-10000}
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - cargo-network
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3004/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
+  # ML Service - предсказания времени проезда, трафика и разгрузки
+  ml-service:
+    build:
+      context: ./ml_service
+      dockerfile: Dockerfile
+    container_name: cargo-ml-service
+    ports:
+      - "8008:8008"
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - RABBITMQ_URL=amqp://cargo:cargo123@rabbitmq:5672
+      - USE_ALGORITHMIC_CHAT=${USE_ALGORITHMIC_CHAT:-false}
+      - CACHE_TTL=${CACHE_TTL:-3600}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+      - ./data:/app/data:ro
+      - ./ml_service/models:/app/models:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - cargo-network
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8008/health').read()"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    restart: unless-stopped
+
+  # ============================================
+  # ПРОКСИ И СТАТИКА
+  # ============================================
+
+  # Nginx как reverse proxy и для статики
+  nginx:
+    image: nginx:alpine
+    container_name: cargo-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./frontend/dist:/usr/share/nginx/html:ro
+      - ./docker/nginx/ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - api-gateway
+    networks:
+      - cargo-network
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  # ============================================
+  # СЕТИ И ТОМА
+  # ============================================
+
+networks:
+  cargo-network:
+    driver: bridge
+    name: cargo-network
+
+volumes:
+  redis-data:
+    driver: local
+    name: cargo-redis-data
+  rabbitmq-data:
+    driver: local
+    name: cargo-rabbitmq-data
+  postgres-data:
+    driver: local
+    name: cargo-postgres-data

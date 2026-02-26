@@ -1,0 +1,87 @@
+{
+  "name": "Cargo Cult - Microservices Development",
+  "image": "mcr.microsoft.com/devcontainers/typescript-node:20",
+  "workspaceFolder": "/workspace",
+  
+  // Настройки контейнера
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "ms-vscode.vscode-typescript-next",
+        "bradlc.vscode-tailwindcss",
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "redhat.vscode-yaml",
+        "ms-azuretools.vscode-docker",
+        "prometheus.prometheus-promql",
+        "grafana.grafana"
+      ],
+      "settings": {
+        "editor.formatOnSave": true,
+        "editor.defaultFormatter": "esbenp.prettier-vscode",
+        "editor.codeActionsOnSave": {
+          "source.fixAll.eslint": "explicit"
+        },
+        "typescript.tsdk": "node_modules/typescript/lib",
+        "typescript.enablePromptUseWorkspaceTsdk": true,
+        "files.exclude": {
+          "**/.git": true,
+          "**/.DS_Store": true,
+          "**/node_modules": true,
+          "**/dist": true,
+          "**/coverage": true,
+          "**/.next": true
+        },
+        "search.exclude": {
+          "**/node_modules": true,
+          "**/dist": true,
+          "**/coverage": true,
+          "**/.next": true
+        }
+      }
+    }
+  },
+
+  // Переменные окружения
+  "remoteEnv": {
+    "NODE_ENV": "development",
+    "LOG_LEVEL": "debug",
+    "REDIS_URL": "redis://localhost:6379",
+    "RABBITMQ_URL": "amqp://cargo:cargo123@localhost:5672",
+    "API_BASE_URL": "http://localhost:3000",
+    "DELIVERY_POINTS_SERVICE_URL": "http://localhost:3001",
+    "VEHICLES_SERVICE_URL": "http://localhost:3002",
+    "ROUTE_OPTIMIZATION_SERVICE_URL": "http://localhost:3003",
+    "ROUTING_SERVICE_URL": "http://localhost:3004",
+    "ML_SERVICE_URL": "http://localhost:8008"
+  },
+
+  // Порты для проброса
+  "forwardPorts": [
+    3000,  // API Gateway
+    3001,  // Delivery Points
+    3002,  // Vehicles
+    3003,  // Route Optimization
+    3004,  // Routing
+    8008,  // ML Service
+    6379,  // Redis
+    5672,  // RabbitMQ
+    15672, // RabbitMQ Management
+    9090,  // Prometheus
+    3100   // Loki
+  ],
+
+  // Настройки для работы с Docker (используем Docker с хоста)
+  "mounts": [
+    "source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=cached",
+    "source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind"
+  ],
+
+  // Команды после создания контейнера (установка Python и зависимостей)
+  "postCreateCommand": "apt-get update && apt-get install -y python3.10 python3-pip && echo 'Installing dependencies...' && (cd shared && npm install 2>/dev/null || true) && (cd services/api-gateway && npm install 2>/dev/null || true) && (cd ../route-optimization && npm install 2>/dev/null || true) && (cd ../delivery-points && npm install 2>/dev/null || true) && (cd ../vehicles && npm install 2>/dev/null || true) && (cd ../routing && npm install 2>/dev/null || true) && echo 'Dependencies installed!'",
+
+  // Команды после запуска
+  "postStartCommand": "echo '🚀 Dev container ready!' && echo '' && echo 'To start services, run:' && echo '  docker-compose up -d' && echo '' && echo 'Services will be available at:' && echo '  📡 API Gateway: http://localhost:3000' && echo '  📚 Swagger: http://localhost:3000/api-docs' && echo '  📊 Prometheus: http://localhost:9090' && echo '  📈 Grafana: http://localhost:3001' && echo '  🐰 RabbitMQ: http://localhost:15672 (cargo/cargo123)'"
+}

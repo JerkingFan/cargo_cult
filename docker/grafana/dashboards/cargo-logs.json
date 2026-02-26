@@ -1,0 +1,61 @@
+{
+  "dashboard": {
+    "title": "Cargo Cult - Logs Dashboard",
+    "tags": ["cargo", "logs"],
+    "timezone": "browser",
+    "panels": [
+      {
+        "id": 1,
+        "title": "Logs by Service",
+        "type": "logs",
+        "targets": [
+          {
+            "expr": "{service=~\".+\"}",
+            "refId": "A"
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": 2,
+        "title": "Error Logs",
+        "type": "logs",
+        "targets": [
+          {
+            "expr": "{level=\"error\"}",
+            "refId": "A"
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 12,
+          "y": 0
+        }
+      },
+      {
+        "id": 3,
+        "title": "Logs by Level",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "sum by (level) (count_over_time({service=~\".+\"}[5m]))",
+            "refId": "A"
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 0,
+          "y": 8
+        }
+      }
+    ]
+  }
+}
+

@@ -1,0 +1,67 @@
+version: '3.8'
+
+# Дополнительный compose файл для централизованного логирования
+# Использование: docker-compose -f docker-compose.yml -f docker-compose.logging.yml up
+
+services:
+  # Loki для агрегации логов
+  loki:
+    image: grafana/loki:latest
+    container_name: cargo-loki
+    ports:
+      - "3100:3100"
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - loki-data:/loki
+      - ./docker/loki/loki-config.yml:/etc/loki/local-config.yaml:ro
+    networks:
+      - cargo-network
+    restart: unless-stopped
+
+  # Promtail для сбора логов из контейнеров
+  promtail:
+    image: grafana/promtail:latest
+    container_name: cargo-promtail
+    volumes:
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./docker/promtail/promtail-config.yml:/etc/promtail/config.yml:ro
+      - ./logs:/var/log/cargo:ro
+    command: -config.file=/etc/promtail/config.yml
+    depends_on:
+      - loki
+    networks:
+      - cargo-network
+    restart: unless-stopped
+
+  # Grafana для визуализации логов
+  grafana:
+    image: grafana/grafana:latest
+    container_name: cargo-grafana
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin123
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./docker/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./docker/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+    depends_on:
+      - loki
+    networks:
+      - cargo-network
+    restart: unless-stopped
+
+volumes:
+  loki-data:
+    driver: local
+  grafana-data:
+    driver: local
+
+networks:
+  cargo-network:
+    external: true
+    name: cargo-network
+

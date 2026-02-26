@@ -1,0 +1,217 @@
+version: '3.8'
+
+services:
+  # Redis для кэширования
+  redis:
+    image: redis:7-alpine
+    container_name: cargo-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    networks:
+      - cargo-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # RabbitMQ для очередей
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: cargo-rabbitmq
+    ports:
+      - "5672:5672"      # AMQP порт
+      - "15672:15672"    # Management UI
+    environment:
+      RABBITMQ_DEFAULT_USER: cargo
+      RABBITMQ_DEFAULT_PASS: cargo123
+      RABBITMQ_DEFAULT_VHOST: /
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    networks:
+      - cargo-network
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # PostgreSQL (опционально, если не используем Supabase)
+  postgres:
+    image: postgres:15-alpine
+    container_name: cargo-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: cargo
+      POSTGRES_USER: cargo
+      POSTGRES_PASSWORD: cargo123
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - cargo-network
+    profiles:
+      - local-db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cargo"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Nginx как reverse proxy
+  nginx:
+    image: nginx:alpine
+    container_name: cargo-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./frontend/dist:/usr/share/nginx/html:ro
+    depends_on:
+      - api-gateway
+    networks:
+      - cargo-network
+    restart: unless-stopped
+
+  # API Gateway
+  api-gateway:
+    build:
+      context: ./services/api-gateway
+      dockerfile: Dockerfile
+    container_name: cargo-api-gateway
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=development
+      - REDIS_URL=redis://redis:6379
+      - RABBITMQ_URL=amqp://cargo:cargo123@rabbitmq:5672
+      - DELIVERY_POINTS_SERVICE_URL=http://delivery-points:3001
+      - VEHICLES_SERVICE_URL=http://vehicles:3002
+      - ROUTE_OPTIMIZATION_SERVICE_URL=http://route-optimization:3003
+      - ROUTING_SERVICE_URL=http://routing:3004
+      - ML_SERVICE_URL=http://ml-service:8008
+    depends_on:
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - cargo-network
+    restart: unless-stopped
+
+  # Delivery Points Service
+  delivery-points:
+    build:
+      context: ./services/delivery-points
+      dockerfile: Dockerfile
+    container_name: cargo-delivery-points
+    ports:
+      - "3001:3001"
+    environment:
+      - NODE_ENV=development
+      - PORT=3001
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_KEY=${SUPABASE_KEY}
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - redis
+    networks:
+      - cargo-network
+    restart: unless-stopped
+
+  # Vehicles Service
+  vehicles:
+    build:
+      context: ./services/vehicles
+      dockerfile: Dockerfile
+    container_name: cargo-vehicles
+    ports:
+      - "3002:3002"
+    environment:
+      - NODE_ENV=development
+      - PORT=3002
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_KEY=${SUPABASE_KEY}
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - redis
+    networks:
+      - cargo-network
+    restart: unless-stopped
+
+  # Route Optimization Service
+  route-optimization:
+    build:
+      context: ./services/route-optimization
+      dockerfile: Dockerfile
+    container_name: cargo-route-optimization
+    ports:
+      - "3003:3003"
+    environment:
+      - NODE_ENV=development
+      - PORT=3003
+      - REDIS_URL=redis://redis:6379
+      - RABBITMQ_URL=amqp://cargo:cargo123@rabbitmq:5672
+    depends_on:
+      - redis
+      - rabbitmq
+    networks:
+      - cargo-network
+    restart: unless-stopped
+
+  # Routing Service
+  routing:
+    build:
+      context: ./services/routing
+      dockerfile: Dockerfile
+    container_name: cargo-routing
+    ports:
+      - "3004:3004"
+    environment:
+      - NODE_ENV=development
+      - PORT=3004
+      - OSRM_URL=https://router.project-osrm.org
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - redis
+    networks:
+      - cargo-network
+    restart: unless-stopped
+
+  # ML Service
+  ml-service:
+    build:
+      context: ./ml_service
+      dockerfile: Dockerfile
+    container_name: cargo-ml-service
+    ports:
+      - "8008:8008"
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - RABBITMQ_URL=amqp://cargo:cargo123@rabbitmq:5672
+      - USE_ALGORITHMIC_CHAT=${USE_ALGORITHMIC_CHAT:-false}
+    volumes:
+      - ./data:/app/data:ro
+    depends_on:
+      - redis
+      - rabbitmq
+    networks:
+      - cargo-network
+    restart: unless-stopped
+
+networks:
+  cargo-network:
+    driver: bridge
+
+volumes:
+  redis-data:
+    driver: local
+  rabbitmq-data:
+    driver: local
+  postgres-data:
+    driver: local
+

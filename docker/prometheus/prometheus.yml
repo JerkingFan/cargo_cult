@@ -1,0 +1,70 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: 'cargo-cult'
+    environment: 'development'
+
+# Правила алертов (опционально)
+rule_files:
+  # - "alerts.yml"
+
+# Конфигурация сбора метрик
+scrape_configs:
+  # Prometheus сам
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  # API Gateway
+  - job_name: 'api-gateway'
+    static_configs:
+      - targets: ['api-gateway:3000']
+    metrics_path: '/metrics'
+    scrape_interval: 10s
+
+  # Delivery Points Service
+  - job_name: 'delivery-points'
+    static_configs:
+      - targets: ['delivery-points:3001']
+    metrics_path: '/metrics'
+    scrape_interval: 10s
+
+  # Vehicles Service
+  - job_name: 'vehicles'
+    static_configs:
+      - targets: ['vehicles:3002']
+    metrics_path: '/metrics'
+    scrape_interval: 10s
+
+  # Route Optimization Service
+  - job_name: 'route-optimization'
+    static_configs:
+      - targets: ['route-optimization:3003']
+    metrics_path: '/metrics'
+    scrape_interval: 10s
+
+  # Routing Service
+  - job_name: 'routing'
+    static_configs:
+      - targets: ['routing:3004']
+    metrics_path: '/metrics'
+    scrape_interval: 10s
+
+  # ML Service (если поддерживает Prometheus)
+  - job_name: 'ml-service'
+    static_configs:
+      - targets: ['ml-service:8008']
+    metrics_path: '/metrics'
+    scrape_interval: 10s
+
+  # Redis (через redis_exporter, если установлен)
+  # - job_name: 'redis'
+  #   static_configs:
+  #     - targets: ['redis-exporter:9121']
+
+  # RabbitMQ (через rabbitmq_exporter, если установлен)
+  # - job_name: 'rabbitmq'
+  #   static_configs:
+  #     - targets: ['rabbitmq-exporter:9419']
+

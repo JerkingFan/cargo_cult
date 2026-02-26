@@ -1,0 +1,18 @@
+# Coverage
+coverage/
+*.lcov
+
+# Jest
+.nyc_output/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Dependencies
+node_modules/
+
+# Environment
+.env
+.env.test
+

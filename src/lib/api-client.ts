@@ -4,9 +4,19 @@
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
+/** Таймаут по умолчанию (лёгкие запросы) */
+const DEFAULT_TIMEOUT_MS = 30_000;
+/** Таймаут для тяжёлой оптимизации и медленного OSRM */
+export const LONG_REQUEST_TIMEOUT_MS = 120_000;
+
 interface ApiError {
   error: string;
   message: string;
+}
+
+export interface RequestOptions extends Omit<RequestInit, 'signal'> {
+  /** Таймаут в миллисекундах; по умолчанию 30 сек, для оптимизации/маршрутов лучше 120 сек */
+  timeoutMs?: number;
 }
 
 /**
@@ -28,29 +38,28 @@ export class ApiClientError extends Error {
  */
 async function request<T>(
   endpoint: string,
-  options: RequestInit = {}
+  options: RequestOptions = {}
 ): Promise<T> {
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, ...fetchOptions } = options;
   const url = `${API_BASE_URL}${endpoint}`;
-  
+
   const defaultHeaders: HeadersInit = {
     'Content-Type': 'application/json',
   };
 
-  // Таймаут для запросов (5 секунд)
-  const timeout = 5000;
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeout);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const response = await fetch(url, {
-      ...options,
+      ...fetchOptions,
       signal: controller.signal,
       headers: {
         ...defaultHeaders,
-        ...options.headers,
+        ...fetchOptions.headers,
       },
     });
-    
+
     clearTimeout(timeoutId);
 
     if (!response.ok) {
@@ -64,31 +73,28 @@ async function request<T>(
       throw new ApiClientError(
         errorData?.message || `HTTP ${response.status}: ${response.statusText}`,
         response.status,
-        errorData || undefined
+        errorData ?? undefined
       );
     }
 
-    // Если ответ пустой (204 No Content), возвращаем null
     if (response.status === 204) {
       return null as T;
     }
 
     return response.json();
-  } catch (error: any) {
+  } catch (error: unknown) {
     clearTimeout(timeoutId);
-    
-    // Обработка таймаута
-    if (error.name === 'AbortError') {
+
+    if (error instanceof Error && error.name === 'AbortError') {
       throw new ApiClientError('Request timeout - сервер не отвечает', 408);
     }
-    
-    // Обработка сетевых ошибок
+
     if (error instanceof ApiClientError) {
       throw error;
     }
-    
+
     throw new ApiClientError(
-      error.message || 'Network error',
+      error instanceof Error ? error.message : 'Network error',
       0
     );
   }
@@ -97,35 +103,37 @@ async function request<T>(
 /**
  * GET запрос
  */
-export async function get<T>(endpoint: string): Promise<T> {
-  return request<T>(endpoint, { method: 'GET' });
+export async function get<T>(endpoint: string, options?: RequestOptions): Promise<T> {
+  return request<T>(endpoint, { ...options, method: 'GET' });
 }
 
 /**
  * POST запрос
  */
-export async function post<T>(endpoint: string, data?: any): Promise<T> {
+export async function post<T>(endpoint: string, data?: unknown, options?: RequestOptions): Promise<T> {
   return request<T>(endpoint, {
+    ...options,
     method: 'POST',
-    body: data ? JSON.stringify(data) : undefined,
+    body: data !== undefined && data !== null ? JSON.stringify(data) : undefined,
   });
 }
 
 /**
  * PUT запрос
  */
-export async function put<T>(endpoint: string, data?: any): Promise<T> {
+export async function put<T>(endpoint: string, data?: unknown, options?: RequestOptions): Promise<T> {
   return request<T>(endpoint, {
+    ...options,
     method: 'PUT',
-    body: data ? JSON.stringify(data) : undefined,
+    body: data !== undefined && data !== null ? JSON.stringify(data) : undefined,
   });
 }
 
 /**
  * DELETE запрос
  */
-export async function del<T>(endpoint: string): Promise<T> {
-  return request<T>(endpoint, { method: 'DELETE' });
+export async function del<T>(endpoint: string, options?: RequestOptions): Promise<T> {
+  return request<T>(endpoint, { ...options, method: 'DELETE' });
 }
 
 /**

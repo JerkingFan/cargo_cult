@@ -134,7 +134,7 @@ function calculateSimilarity(str: string, keywords: string[]): number {
 export async function autoMapColumns(
   csvColumns: string[],
   sampleRows: Record<string, any>[] = [],
-  useAI: boolean = false // Отключено, т.к. не работает из-за CORS
+  _useAI: boolean = false // Отключено, т.к. не работает из-за CORS
 ): Promise<ColumnMapping> {
   const mapping: ColumnMapping = {};
   const usedFields = new Set<DeliveryPointField>();
@@ -166,8 +166,6 @@ export async function autoMapColumns(
         .slice(0, 3); // Берем первые 3 непустых значения
       
       if (sampleValues.length === 0) continue;
-      
-      const columnContext = `${column} ${sampleValues.join(' ')}`.toLowerCase();
       
       let bestMatch: { field: DeliveryPointField; score: number } | null = null;
       

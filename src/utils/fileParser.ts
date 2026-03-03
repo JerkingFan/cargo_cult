@@ -4,7 +4,7 @@
 
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
-import { ColumnMapping, DeliveryPointField, autoMapColumns, normalizeType, normalizePriority, parseCoordinates, parseTime } from './columnMapper';
+import { ColumnMapping, autoMapColumns, normalizeType, normalizePriority, parseCoordinates, parseTime } from './columnMapper';
 
 export interface ParsedRow {
   [key: string]: string | number | null;

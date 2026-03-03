@@ -1,35 +1,48 @@
 import { Request, Response } from 'express';
 import { optimizeRoutes } from '../services/optimization.service';
 import { publishOptimizationTask, getOptimizationStatus } from '../queue/optimization.queue';
-import { OptimizationRequest } from '../types/optimization.types';
+import {
+  OptimizationRequest,
+  OptimizationSettings,
+  DEFAULT_OPTIMIZATION_SETTINGS,
+} from '../types/optimization.types';
 import { logger } from '../utils/logger';
 import { v4 as uuidv4 } from 'uuid';
+
+function mergeSettings(partial?: Partial<OptimizationSettings> | null): OptimizationSettings {
+  if (!partial || typeof partial !== 'object') {
+    return { ...DEFAULT_OPTIMIZATION_SETTINGS };
+  }
+  return { ...DEFAULT_OPTIMIZATION_SETTINGS, ...partial };
+}
 
 /**
  * Синхронная оптимизация маршрутов
  */
 export async function optimizeRoutesSync(req: Request, res: Response) {
   try {
-    const { points, vehicles, settings } = req.body;
+    const { points, vehicles, settings: rawSettings } = req.body;
 
-    if (!points || !vehicles || !settings) {
+    if (!points || !vehicles) {
       return res.status(400).json({
         error: 'Bad Request',
-        message: 'Missing required fields: points, vehicles, settings',
+        message: 'Missing required fields: points, vehicles',
       });
     }
 
+    const settings = mergeSettings(rawSettings);
     const routes = await optimizeRoutes(points, vehicles, settings);
 
     res.json({
       routes,
       cached: false,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to optimize routes';
     logger.error('Optimization error:', error);
     res.status(500).json({
       error: 'Internal Server Error',
-      message: error.message || 'Failed to optimize routes',
+      message,
     });
   }
 }
@@ -39,15 +52,16 @@ export async function optimizeRoutesSync(req: Request, res: Response) {
  */
 export async function optimizeRoutesAsync(req: Request, res: Response) {
   try {
-    const { points, vehicles, settings } = req.body;
+    const { points, vehicles, settings: rawSettings } = req.body;
 
-    if (!points || !vehicles || !settings) {
+    if (!points || !vehicles) {
       return res.status(400).json({
         error: 'Bad Request',
-        message: 'Missing required fields: points, vehicles, settings',
+        message: 'Missing required fields: points, vehicles',
       });
     }
 
+    const settings = mergeSettings(rawSettings);
     const requestId = `opt-${uuidv4()}`;
 
     const optimizationRequest: OptimizationRequest = {
@@ -71,11 +85,12 @@ export async function optimizeRoutesAsync(req: Request, res: Response) {
       status: 'pending',
       message: 'Optimization task queued',
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to queue optimization task';
     logger.error('Error publishing optimization task:', error);
     res.status(500).json({
       error: 'Internal Server Error',
-      message: error.message || 'Failed to queue optimization task',
+      message,
     });
   }
 }
@@ -104,11 +119,12 @@ export async function getOptimizationStatusHandler(req: Request, res: Response) 
     }
 
     res.json(status);
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to get optimization status';
     logger.error('Error getting optimization status:', error);
     res.status(500).json({
       error: 'Internal Server Error',
-      message: error.message || 'Failed to get optimization status',
+      message,
     });
   }
 }

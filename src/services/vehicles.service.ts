@@ -6,8 +6,8 @@ import { Vehicle } from '@/types';
  */
 export async function getVehicles(): Promise<Vehicle[]> {
   try {
-    const response = await get<{ data: Vehicle[] }>('/api/vehicles');
-    return response.data || [];
+    const response = await get<Vehicle[]>('/api/vehicles');
+    return Array.isArray(response) ? response : [];
   } catch (error: any) {
     // При таймауте или сетевых ошибках возвращаем пустой массив
     if (error?.status === 408 || error?.message?.includes('timeout') || error?.message?.includes('Network error')) {
@@ -26,8 +26,8 @@ export async function createVehicle(
   vehicle: Omit<Vehicle, 'id'>
 ): Promise<Vehicle> {
   try {
-    const response = await post<{ data: Vehicle }>('/api/vehicles', vehicle);
-    return response.data;
+    const response = await post<Vehicle>('/api/vehicles', vehicle);
+    return response as Vehicle;
   } catch (error) {
     console.error('Error creating vehicle:', error);
     throw error;
@@ -42,8 +42,8 @@ export async function updateVehicle(
   updates: Partial<Vehicle>
 ): Promise<Vehicle> {
   try {
-    const response = await put<{ data: Vehicle }>(`/api/vehicles/${id}`, updates);
-    return response.data;
+    const response = await put<Vehicle>(`/api/vehicles/${id}`, updates);
+    return response as Vehicle;
   } catch (error) {
     console.error('Error updating vehicle:', error);
     throw error;

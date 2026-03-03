@@ -2,9 +2,11 @@ FROM node:18-alpine AS builder
 
 WORKDIR /app
 
-# Создаем структуру как в проекте: services/api-gateway и shared на одном уровне
+# Создаем структуру как в проекте: shared, contracts, services/api-gateway
 COPY shared/ ./shared/
+COPY contracts/ ./contracts/
 COPY services/api-gateway/package*.json ./services/api-gateway/
+# contracts/ нужны в production для загрузки контракта при старте
 COPY services/api-gateway/tsconfig.json ./services/api-gateway/
 
 # Устанавливаем зависимости shared
@@ -32,10 +34,11 @@ COPY services/api-gateway/package*.json ./
 # Устанавливаем только production зависимости
 RUN npm ci --only=production
 
-# Копируем собранный код
+# Копируем собранный код и контракты OpenAPI
 COPY --from=builder /app/services/api-gateway/dist ./dist
 COPY --from=builder /app/shared ./shared
 COPY --from=builder /app/shared/node_modules ./shared/node_modules
+COPY --from=builder /app/contracts ./contracts
 
 # Открываем порт
 EXPOSE 3000

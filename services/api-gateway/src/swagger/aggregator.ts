@@ -1,28 +1,33 @@
 /**
- * Агрегатор OpenAPI схем из всех микросервисов
+ * Агрегатор OpenAPI схем: единый контракт (contracts/openapi.yaml) + схемы сервисов (ML и др.)
  */
 import axios, { AxiosInstance } from 'axios';
 import { SERVICE_URLS } from '../config/services';
 import { logger } from '../middleware/logger';
+import { loadContractSchema } from './contractLoader';
 
-interface ServiceSchema {
-  service: string;
-  url: string;
-  schema: any;
-  error?: string;
+/** Схема OpenAPI от сервиса (структура может отличаться) */
+export interface OpenApiSchema {
+  openapi?: string;
+  info?: { title?: string; version?: string; description?: string; [key: string]: unknown };
+  servers?: Array<{ url: string; description?: string; [key: string]: unknown }>;
+  tags?: Array<{ name: string; description?: string } | string>;
+  paths?: Record<string, Record<string, unknown>>;
+  components?: Record<string, unknown>;
+  [key: string]: unknown;
 }
 
 interface AggregatedSchema {
   openapi: string;
-  info: any;
-  servers: any[];
-  tags: any[];
-  paths: any;
-  components: any;
+  info: OpenApiSchema['info'];
+  servers: NonNullable<OpenApiSchema['servers']>;
+  tags: Array<{ name: string; description?: string }>;
+  paths: Record<string, unknown>;
+  components: Record<string, unknown>;
 }
 
 // Кэш для схем
-let cachedSchemas: Map<string, { schema: any; timestamp: number }> = new Map();
+let cachedSchemas = new Map<string, { schema: OpenApiSchema | null; timestamp: number }>();
 const CACHE_TTL = 5 * 60 * 1000; // 5 минут
 
 /**
@@ -32,11 +37,10 @@ async function fetchServiceSchema(
   serviceName: string,
   serviceUrl: string,
   openapiPath: string = '/openapi.json'
-): Promise<any> {
+): Promise<OpenApiSchema | null> {
   const cacheKey = `${serviceName}:${serviceUrl}`;
   const cached = cachedSchemas.get(cacheKey);
-  
-  // Проверка кэша
+
   if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
     logger.info(`Using cached schema for ${serviceName}`);
     return cached.schema;
@@ -45,26 +49,24 @@ async function fetchServiceSchema(
   try {
     const axiosInstance: AxiosInstance = axios.create({
       timeout: 5000,
-      validateStatus: () => true, // Не выбрасывать ошибки для любых статусов
+      validateStatus: () => true,
     });
 
-    const response = await axiosInstance.get(`${serviceUrl}${openapiPath}`);
-    
+    const response = await axiosInstance.get<OpenApiSchema>(`${serviceUrl}${openapiPath}`);
+
     if (response.status === 200 && response.data) {
-      // Сохраняем в кэш
       cachedSchemas.set(cacheKey, {
-        schema: response.data,
+        schema: response.data as OpenApiSchema,
         timestamp: Date.now(),
       });
-      
       logger.info(`Successfully fetched schema from ${serviceName}`);
-      return response.data;
-    } else {
-      logger.warn(`Failed to fetch schema from ${serviceName}: Status ${response.status}`);
-      return null;
+      return response.data as OpenApiSchema;
     }
-  } catch (error: any) {
-    logger.error(`Error fetching schema from ${serviceName}: ${error.message}`);
+    logger.warn(`Failed to fetch schema from ${serviceName}: Status ${response.status}`);
+    return null;
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    logger.error(`Error fetching schema from ${serviceName}: ${msg}`);
     return null;
   }
 }
@@ -72,33 +74,36 @@ async function fetchServiceSchema(
 /**
  * Преобразование путей для агрегации
  */
-function transformPaths(serviceName: string, paths: any, basePath: string = ''): any {
-  const transformed: any = {};
-  
+function transformPaths(
+  serviceName: string,
+  paths: Record<string, Record<string, unknown>>,
+  basePath: string = ''
+): Record<string, Record<string, unknown>> {
+  const transformed: Record<string, Record<string, unknown>> = {};
+
   for (const [path, methods] of Object.entries(paths)) {
-    // Добавляем префикс сервиса к путям
     const transformedPath = basePath ? `${basePath}${path}` : path;
-    transformed[transformedPath] = methods;
-    
-    // Обновляем теги для группировки по сервисам
+    const methodsCopy = methods && typeof methods === 'object' ? { ...methods } : {};
     if (methods && typeof methods === 'object') {
       for (const [method, operation] of Object.entries(methods)) {
         if (operation && typeof operation === 'object' && 'tags' in operation) {
-          const tags = (operation as any).tags || [];
-          (operation as any).tags = tags.map((tag: string) => `${serviceName}: ${tag}`);
+          const op = operation as { tags?: string[] };
+          const tags = op.tags ?? [];
+          (methodsCopy as Record<string, unknown>)[method] = { ...operation, tags: tags.map((tag: string) => `${serviceName}: ${tag}`) };
         }
       }
     }
+    transformed[transformedPath] = methodsCopy;
   }
-  
+
   return transformed;
 }
 
 /**
  * Объединение компонентов схем
  */
-function mergeComponents(components: any[]): any {
-  const merged: any = {
+function mergeComponents(components: Record<string, unknown>[]): Record<string, unknown> {
+  const merged: Record<string, unknown> = {
     schemas: {},
     securitySchemes: {},
     parameters: {},
@@ -108,36 +113,30 @@ function mergeComponents(components: any[]): any {
   };
 
   for (const component of components) {
-    if (!component) continue;
+    if (!component || typeof component !== 'object') continue;
 
-    // Объединение schemas
-    if (component.schemas) {
-      Object.assign(merged.schemas, component.schemas);
+    if (component.schemas && typeof component.schemas === 'object') {
+      Object.assign(merged.schemas as object, component.schemas);
     }
-
-    // Объединение securitySchemes
-    if (component.securitySchemes) {
-      Object.assign(merged.securitySchemes, component.securitySchemes);
+    if (component.securitySchemes && typeof component.securitySchemes === 'object') {
+      Object.assign(merged.securitySchemes as object, component.securitySchemes);
     }
-
-    // Объединение остальных компонентов
-    ['parameters', 'responses', 'requestBodies', 'headers'].forEach((key) => {
-      if (component[key]) {
-        Object.assign(merged[key], component[key]);
+    for (const key of ['parameters', 'responses', 'requestBodies', 'headers'] as const) {
+      if (component[key] && typeof component[key] === 'object') {
+        Object.assign((merged[key] as object) || {}, component[key] as object);
       }
-    });
+    }
   }
 
   return merged;
 }
 
 /**
- * Агрегация схем из всех микросервисов
+ * Агрегация: контракт (contracts/openapi.yaml) как база + схемы сервисов (ML и др.)
  */
 export async function aggregateSchemas(): Promise<AggregatedSchema> {
-  const serviceSchemas: ServiceSchema[] = [];
-  
-  // Конфигурация сервисов и их OpenAPI путей
+  const contractSchema = loadContractSchema();
+
   const servicesConfig = [
     {
       name: 'ML Service',
@@ -145,17 +144,8 @@ export async function aggregateSchemas(): Promise<AggregatedSchema> {
       openapiPath: '/openapi.json',
       basePath: '/api/ml',
     },
-    // Добавляем другие сервисы по мере их реализации OpenAPI
-    // Пока только ML Service имеет OpenAPI схему
-    // {
-    //   name: 'Route Optimization',
-    //   url: SERVICE_URLS.ROUTE_OPTIMIZATION,
-    //   openapiPath: '/openapi.json',
-    //   basePath: '/api/optimization',
-    // },
   ];
 
-  // Получаем схемы из всех сервисов параллельно
   const schemaPromises = servicesConfig.map(async (config) => {
     const schema = await fetchServiceSchema(config.name, config.url, config.openapiPath);
     return {
@@ -168,78 +158,64 @@ export async function aggregateSchemas(): Promise<AggregatedSchema> {
 
   const results = await Promise.all(schemaPromises);
 
-  // Базовая схема API Gateway
+  const defaultInfo = {
+    title: 'Cargo Cult API - Unified Documentation',
+    version: '1.0.0',
+    description: 'Агрегированная документация всех микросервисов Cargo Cult',
+    contact: { name: 'Cargo Cult', email: 'support@cargocult.com' },
+    license: { name: 'MIT', url: 'https://opensource.org/licenses/MIT' },
+  };
+  const defaultServers = [
+    { url: process.env.API_BASE_URL || 'http://localhost:3000', description: 'Development server' },
+    { url: 'http://api-gateway:3000', description: 'Docker internal' },
+  ];
+
   const baseSchema: AggregatedSchema = {
-    openapi: '3.0.0',
-    info: {
-      title: 'Cargo Cult API - Unified Documentation',
-      version: '1.0.0',
-      description: 'Агрегированная документация всех микросервисов Cargo Cult',
-      contact: {
-        name: 'Cargo Cult',
-        email: 'support@cargocult.com',
-      },
-      license: {
-        name: 'MIT',
-        url: 'https://opensource.org/licenses/MIT',
-      },
-    },
-    servers: [
-      {
-        url: process.env.API_BASE_URL || 'http://localhost:3000',
-        description: 'Development server',
-      },
-      {
-        url: 'http://api-gateway:3000',
-        description: 'Docker internal',
-      },
-    ],
+    openapi: (contractSchema?.openapi as string) || '3.0.0',
+    info: contractSchema?.info ?? defaultInfo,
+    servers: (contractSchema?.servers?.length ? contractSchema.servers : defaultServers) as AggregatedSchema['servers'],
     tags: [],
-    paths: {},
-    components: {
-      schemas: {},
-      securitySchemes: {},
-    },
+    paths: contractSchema?.paths && typeof contractSchema.paths === 'object' ? { ...contractSchema.paths } : {},
+    components: contractSchema?.components && typeof contractSchema.components === 'object'
+      ? JSON.parse(JSON.stringify(contractSchema.components))
+      : { schemas: {}, securitySchemes: {} },
   };
 
-  // Агрегируем схемы
   const allTags: Set<string> = new Set();
-  const allPaths: any = {};
-  const allComponents: any[] = [];
+  if (Array.isArray(contractSchema?.tags)) {
+    for (const tag of contractSchema.tags) {
+      const name = typeof tag === 'string' ? tag : (tag as { name?: string })?.name;
+      if (name) allTags.add(name);
+    }
+  }
+
+  const allPaths: Record<string, unknown> = { ...baseSchema.paths };
+  const allComponents: Record<string, unknown>[] = [baseSchema.components];
 
   for (const result of results) {
     if (!result.schema) {
       logger.warn(`Skipping ${result.service} - no schema available`);
       continue;
     }
-
-    // Добавляем теги
     if (result.schema.tags) {
-      result.schema.tags.forEach((tag: any) => {
-        const tagName = typeof tag === 'string' ? tag : tag.name;
-        allTags.add(`${result.service}: ${tagName}`);
-      });
+      for (const tag of result.schema.tags) {
+        const tagName = typeof tag === 'string' ? tag : (tag as { name?: string })?.name;
+        if (tagName) allTags.add(`${result.service}: ${tagName}`);
+      }
     }
-
-    // Добавляем пути
-    if (result.schema.paths) {
-      const transformedPaths = transformPaths(result.service, result.schema.paths, result.basePath);
-      Object.assign(allPaths, transformedPaths);
+    if (result.schema.paths && typeof result.schema.paths === 'object') {
+      const transformed = transformPaths(result.service, result.schema.paths as Record<string, Record<string, unknown>>, result.basePath);
+      Object.assign(allPaths, transformed);
     }
-
-    // Добавляем компоненты
-    if (result.schema.components) {
-      allComponents.push(result.schema.components);
+    if (result.schema.components && typeof result.schema.components === 'object') {
+      allComponents.push(result.schema.components as Record<string, unknown>);
     }
   }
 
-  // Объединяем все
   baseSchema.tags = Array.from(allTags).map((tag) => ({
     name: tag,
-    description: `API из сервиса ${tag.split(':')[0]}`,
+    description: tag.includes(':') ? `API из сервиса ${tag.split(':')[0]}` : tag,
   }));
-
-  // Добавляем теги для API Gateway
   baseSchema.tags.push(
     { name: 'API Gateway', description: 'Эндпоинты API Gateway' },
     { name: 'Delivery Points', description: 'Управление точками доставки' },
@@ -248,7 +224,6 @@ export async function aggregateSchemas(): Promise<AggregatedSchema> {
     { name: 'Optimization', description: 'Оптимизация маршрутов' },
     { name: 'Health', description: 'Проверка работоспособности сервисов' }
   );
-
   baseSchema.paths = allPaths;
   baseSchema.components = mergeComponents(allComponents);
 

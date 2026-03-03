@@ -234,14 +234,14 @@ export async function semanticMapColumn(
     let factors = 0;
     
     // 1. Проверка ключевых слов (вес: 40%)
-    const keywordScore = matchKeywords(columnName, config.keywords);
+    const keywordScore = matchKeywords(normalizedColumn, config.keywords);
     if (keywordScore > 0) {
       totalScore += keywordScore * 0.4;
       factors += 0.4;
     }
     
     // 2. Проверка паттернов (вес: 30%)
-    const patternScore = matchPatterns(columnName, config.patterns);
+    const patternScore = matchPatterns(normalizedColumn, config.patterns);
     if (patternScore > 0) {
       totalScore += patternScore * 0.3;
       factors += 0.3;

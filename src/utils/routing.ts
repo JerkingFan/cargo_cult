@@ -78,15 +78,16 @@ export async function getRouteBetweenPoints(
   duration: number; // в секундах
 }> {
   try {
-    const { post } = await import('@/lib/api-client');
+    const { post, LONG_REQUEST_TIMEOUT_MS } = await import('@/lib/api-client');
     const response = await post<{
       coordinates: [number, number][];
       distance: number;
       duration: number;
-    }>('/api/routes/calculate', {
-      from,
-      to,
-    });
+    }>(
+      '/api/routes/calculate',
+      { from, to },
+      { timeoutMs: LONG_REQUEST_TIMEOUT_MS }
+    );
     return response;
   } catch (error) {
     console.error('Error getting route from Routing Service:', error);

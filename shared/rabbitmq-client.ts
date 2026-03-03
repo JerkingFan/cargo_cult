@@ -10,34 +10,34 @@ let channel: Channel | null = null;
 /**
  * Инициализация подключения к RabbitMQ
  */
-// Флаг для отслеживания недоступности RabbitMQ
-let rabbitmqUnavailable = false;
+let lastConnectAttempt = 0;
+const RETRY_AFTER_MS = 15_000;
 
 export async function initRabbitMQ(): Promise<{ connection: Connection; channel: Channel }> {
-  // Если уже была неудачная попытка, не пытаемся снова
-  if (rabbitmqUnavailable) {
-    throw new Error('RabbitMQ недоступен');
-  }
-  
   if (connection && channel) {
     return { connection, channel };
   }
+  if (lastConnectAttempt && Date.now() - lastConnectAttempt < RETRY_AFTER_MS) {
+    throw new Error('RabbitMQ недоступен, повтор через 15 сек');
+  }
+  lastConnectAttempt = Date.now();
 
   const rabbitmqUrl = process.env.RABBITMQ_URL || 'amqp://cargo:cargo123@localhost:5672';
 
   try {
     const conn = await Promise.race([
       amqp.connect(rabbitmqUrl),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('Connection timeout')), 2000))
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Connection timeout')), 5000)),
     ]) as any;
-    
+
     connection = conn as unknown as Connection;
     const ch = await conn.createChannel();
     channel = ch as unknown as Channel;
 
     conn.on('error', (err: Error) => {
       console.error('RabbitMQ Connection Error:', err);
-      rabbitmqUnavailable = true;
+      connection = null;
+      channel = null;
     });
 
     conn.on('close', () => {
@@ -50,14 +50,14 @@ export async function initRabbitMQ(): Promise<{ connection: Connection; channel:
     if (!connection || !channel) {
       throw new Error('Failed to initialize RabbitMQ connection');
     }
-    rabbitmqUnavailable = false;
     return { connection, channel };
   } catch (error: any) {
-    rabbitmqUnavailable = true;
+    connection = null;
+    channel = null;
     if (error?.code === 'ECONNREFUSED' || error?.message?.includes('ECONNREFUSED')) {
-      console.warn('RabbitMQ: недоступен, работаем без очередей');
+      console.warn('RabbitMQ: недоступен, повтор через 15 сек');
     } else {
-    console.error('RabbitMQ: Ошибка подключения:', error);
+      console.error('RabbitMQ: Ошибка подключения:', error);
     }
     throw error;
   }

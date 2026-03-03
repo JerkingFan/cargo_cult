@@ -1,5 +1,5 @@
 import { DeliveryPoint, Vehicle, Route, OptimizationSettings } from '@/types';
-import { post, API_BASE_URL } from '@/lib/api-client';
+import { post, LONG_REQUEST_TIMEOUT_MS } from '@/lib/api-client';
 
 /**
  * Интерфейс для callback прогресса
@@ -23,18 +23,23 @@ export async function calculateOptimalRoutes(
   try {
     progressCallback?.updateStage?.('Отправка запроса на оптимизацию...');
     
-    // Используем синхронный эндпоинт для простоты
-    const response = await post<{ routes: Route[] }>('/api/optimize', {
-      points,
-      vehicles: vehicles.filter(v => v.isActive), // Только активные ТС
-      settings,
-    });
+    // Синхронный эндпоинт; длинный таймаут для тяжёлой оптимизации
+    const response = await post<{ routes: Route[] }>(
+      '/api/optimization',
+      {
+        points,
+        vehicles: vehicles.filter(v => v.isActive),
+        settings,
+      },
+      { timeoutMs: LONG_REQUEST_TIMEOUT_MS }
+    );
 
     progressCallback?.completeStage?.();
     return response.routes || [];
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Неизвестная ошибка';
     console.error('Ошибка оптимизации маршрутов:', error);
-    progressCallback?.setStageError?.('Ошибка оптимизации: ' + (error.message || 'Неизвестная ошибка'));
+    progressCallback?.setStageError?.('Ошибка оптимизации: ' + message);
     // Fallback на простой алгоритм при ошибке
     return calculateSimpleRoutes(points, vehicles, settings);
   }

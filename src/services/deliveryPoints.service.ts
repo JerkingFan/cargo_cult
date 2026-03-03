@@ -6,8 +6,8 @@ import { DeliveryPoint } from '@/types';
  */
 export async function getDeliveryPoints(): Promise<DeliveryPoint[]> {
   try {
-    const response = await get<{ data: DeliveryPoint[] }>('/api/delivery-points');
-    return response.data || [];
+    const response = await get<DeliveryPoint[]>('/api/delivery-points');
+    return Array.isArray(response) ? response : [];
   } catch (error: any) {
     // При таймауте или сетевых ошибках возвращаем пустой массив
     if (error?.status === 408 || error?.message?.includes('timeout') || error?.message?.includes('Network error')) {
@@ -26,8 +26,8 @@ export async function createDeliveryPoint(
   point: Omit<DeliveryPoint, 'id'>
 ): Promise<DeliveryPoint> {
   try {
-    const response = await post<{ data: DeliveryPoint }>('/api/delivery-points', point);
-    return response.data;
+    const response = await post<DeliveryPoint>('/api/delivery-points', point);
+    return response as DeliveryPoint;
   } catch (error) {
     console.error('Error creating delivery point:', error);
     throw error;
@@ -42,8 +42,8 @@ export async function updateDeliveryPoint(
   updates: Partial<DeliveryPoint>
 ): Promise<DeliveryPoint> {
   try {
-    const response = await put<{ data: DeliveryPoint }>(`/api/delivery-points/${id}`, updates);
-    return response.data;
+    const response = await put<DeliveryPoint>(`/api/delivery-points/${id}`, updates);
+    return response as DeliveryPoint;
   } catch (error) {
     console.error('Error updating delivery point:', error);
     throw error;

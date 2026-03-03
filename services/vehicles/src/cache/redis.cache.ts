@@ -3,44 +3,45 @@ import { Vehicle } from '../types/vehicles.types';
 
 let redisClient: ReturnType<typeof createClient> | null = null;
 
-// Флаг для отслеживания неудачных попыток подключения
 let redisConnectionFailed = false;
+let lastConnectAttempt = 0;
+const RETRY_AFTER_MS = 30_000;
 
 const initRedis = async () => {
-  // Если уже была неудачная попытка, не пытаемся снова
-  if (redisConnectionFailed) return null;
-  
   if (redisClient && redisClient.isOpen) return redisClient;
-  
+  if (redisConnectionFailed && Date.now() - lastConnectAttempt < RETRY_AFTER_MS) return null;
+
+  lastConnectAttempt = Date.now();
   try {
     const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
     if (redisClient) {
       try {
         await redisClient.quit();
-      } catch (e) {
-        // Игнорируем ошибки при закрытии
+      } catch {
+        // ignore
       }
+      redisClient = null;
     }
-    redisClient = createClient({ 
+    redisClient = createClient({
       url: redisUrl,
       socket: {
-        reconnectStrategy: false, // Отключаем автоматическое переподключение
-        connectTimeout: 2000, // 2 секунды таймаут
-      }
+        reconnectStrategy: (retries) => (retries > 20 ? new Error('Max retries') : Math.min(retries * 200, 3000)),
+        connectTimeout: 2000,
+      },
     });
-    
-    redisClient.on('error', (err) => {
+    redisClient.on('error', () => {
       redisConnectionFailed = true;
     });
-    
+    redisClient.on('ready', () => {
+      redisConnectionFailed = false;
+    });
     await Promise.race([
       redisClient.connect(),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('Connection timeout')), 2000))
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Connection timeout')), 2000)),
     ]);
-    
     redisConnectionFailed = false;
     return redisClient;
-  } catch (error: any) {
+  } catch {
     redisConnectionFailed = true;
     redisClient = null;
     return null;

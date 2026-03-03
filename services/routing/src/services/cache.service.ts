@@ -1,16 +1,42 @@
 import { createClient } from 'redis';
 
 let redisClient: ReturnType<typeof createClient> | null = null;
+let redisFailedAt = 0;
+const RETRY_AFTER_MS = 15_000;
 
-const initRedis = async () => {
-  if (redisClient) return redisClient;
-  
-  const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
-  redisClient = createClient({ url: redisUrl });
-  
-  redisClient.on('error', (err) => console.error('Redis Client Error:', err));
-  await redisClient.connect();
-  return redisClient;
+const initRedis = async (): Promise<ReturnType<typeof createClient> | null> => {
+  if (redisClient && redisClient.isOpen) return redisClient;
+  if (redisFailedAt && Date.now() - redisFailedAt < RETRY_AFTER_MS) return null;
+
+  try {
+    const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
+    if (redisClient) {
+      try {
+        await redisClient.quit();
+      } catch {
+        // ignore
+      }
+      redisClient = null;
+    }
+    redisClient = createClient({
+      url: redisUrl,
+      socket: {
+        reconnectStrategy: (retries) => (retries > 15 ? new Error('Max retries') : Math.min(retries * 200, 3000)),
+      },
+    });
+    redisClient.on('error', (err) => {
+      console.error('Redis Client Error:', err);
+      redisFailedAt = Date.now();
+    });
+    await redisClient.connect();
+    redisFailedAt = 0;
+    return redisClient;
+  } catch (err) {
+    console.error('Redis connect error:', err);
+    redisFailedAt = Date.now();
+    redisClient = null;
+    return null;
+  }
 };
 
 /**
@@ -48,6 +74,7 @@ export function generateRouteThroughPointsCacheKey(
 export async function getCachedRoute(cacheKey: string): Promise<any | null> {
   try {
     const client = await initRedis();
+    if (!client) return null;
     const cached = await client.get(cacheKey);
     if (cached) {
       return JSON.parse(cached);
@@ -69,6 +96,7 @@ export async function setCachedRoute(
 ): Promise<void> {
   try {
     const client = await initRedis();
+    if (!client) return;
     await client.setEx(cacheKey, ttl, JSON.stringify(route));
   } catch (error) {
     console.error('Redis setCachedRoute error:', error);

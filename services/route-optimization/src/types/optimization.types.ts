@@ -60,6 +60,24 @@ export interface OptimizationSettings {
   strategy?: OptimizationStrategy;
 }
 
+/** Значения по умолчанию для настроек оптимизации (если не переданы в запросе) */
+export const DEFAULT_OPTIMIZATION_SETTINGS: OptimizationSettings = {
+  minimizeDistance: true,
+  minimizeTime: true,
+  considerTraffic: false,
+  trafficMode: 'now',
+  strictTimeWindows: false,
+  balanceLoad: true,
+  considerWeightVolume: true,
+  allowBreaks: false,
+  maxRouteLength: 200,
+  maxDriverTime: 8,
+  maxIdleTime: 30,
+  loadingTime: 15,
+  timeBuffer: 10,
+  strategy: 'FASTEST',
+};
+
 export interface RouteState {
   vehicleId: string;
   points: string[]; // IDs точек в порядке посещения

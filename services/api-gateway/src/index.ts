@@ -30,19 +30,18 @@ app.use(express.urlencoded({ extended: true }));
 app.use(requestLogger); // Логирование запросов с контекстом
 app.use(morgan('combined', { stream: { write: (message) => logger.info(message.trim()) } }));
 
-// Swagger documentation - агрегированная схема
+// Swagger documentation - агрегированная схема (совместима с OpenAPI 3.0)
 interface AggregatedSpec {
   openapi?: string;
-  info?: any;
-  servers?: any[];
-  tags?: any[];
-  paths?: any;
+  info?: Record<string, unknown>;
+  servers?: Array<Record<string, unknown>>;
+  tags?: Array<{ name: string; description?: string }>;
+  paths?: Record<string, unknown>;
   components?: {
-    schemas?: any;
-    securitySchemes?: any;
-    [key: string]: any;
+    schemas?: Record<string, unknown>;
+    securitySchemes?: Record<string, unknown>;
+    [key: string]: unknown;
   };
-  [key: string]: any;
 }
 
 let aggregatedSpec: AggregatedSpec = swaggerSpec;
@@ -72,14 +71,14 @@ async function updateAggregatedSpec() {
       tags: [
         ...(aggregated.tags || []),
         ...(swaggerSpec.tags || []).filter(
-          (tag: any) => !(aggregated.tags || []).some((t: any) => t.name === tag.name)
+          (tag) => !(aggregated.tags || []).some((t) => t.name === tag.name)
         ),
       ],
     };
     logger.info('Aggregated OpenAPI schema updated');
-  } catch (error: any) {
-    logger.error(`Error updating aggregated schema: ${error.message}`);
-    // Используем базовую схему при ошибке
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    logger.error(`Error updating aggregated schema: ${msg}`);
     aggregatedSpec = swaggerSpec;
   }
 }
@@ -103,8 +102,9 @@ app.get('/openapi.json', async (req, res) => {
   try {
     await updateAggregatedSpec();
     res.json(aggregatedSpec);
-  } catch (error: any) {
-    logger.error(`Error serving OpenAPI schema: ${error.message}`);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    logger.error(`Error serving OpenAPI schema: ${msg}`);
     res.status(500).json({ error: 'Failed to generate OpenAPI schema' });
   }
 });
@@ -114,8 +114,9 @@ app.get('/api/services/info', async (req, res) => {
   try {
     const servicesInfo = await getServicesInfo();
     res.json({ services: servicesInfo });
-  } catch (error: any) {
-    logger.error(`Error getting services info: ${error.message}`);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    logger.error(`Error getting services info: ${msg}`);
     res.status(500).json({ error: 'Failed to get services info' });
   }
 });
@@ -126,8 +127,9 @@ app.post('/api/docs/refresh', async (req, res) => {
     clearSchemaCache();
     await updateAggregatedSpec();
     res.json({ message: 'Documentation cache refreshed successfully' });
-  } catch (error: any) {
-    logger.error(`Error refreshing documentation: ${error.message}`);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    logger.error(`Error refreshing documentation: ${msg}`);
     res.status(500).json({ error: 'Failed to refresh documentation' });
   }
 });

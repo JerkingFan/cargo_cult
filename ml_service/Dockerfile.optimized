@@ -1,0 +1,62 @@
+# Оптимизированный Dockerfile для ml-service
+# Решает проблемы с зависанием при установке зависимостей
+
+FROM python:3.10-slim AS base
+
+# Устанавливаем системные зависимости
+RUN apt-get update && apt-get install -y \
+    gcc \
+    g++ \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Настраиваем pip для лучшей производительности и надежности
+RUN pip install --upgrade pip setuptools wheel && \
+    pip config set global.timeout 300 && \
+    pip config set global.retries 5
+
+WORKDIR /app
+
+# Копируем requirements.txt отдельно для кеширования слоя
+COPY requirements.txt .
+
+# Устанавливаем зависимости с оптимизацией
+# Используем --default-timeout для больших пакетов
+# Разделяем на два этапа: сначала базовые, потом тяжелые
+RUN pip install --no-cache-dir \
+    --default-timeout=300 \
+    --retries=5 \
+    joblib>=1.3.0 \
+    numpy>=2.0.0 \
+    scikit-learn>=1.3.0 \
+    fastapi>=0.100.0 \
+    uvicorn[standard]>=0.23.0 \
+    pydantic>=2.0.0 \
+    redis>=5.0.0 \
+    pika>=1.3.0
+
+# Устанавливаем torch с явным указанием индекса (CPU версия для начала)
+# Если нужна CUDA версия, используйте: --index-url https://download.pytorch.org/whl/cu118
+RUN pip install --no-cache-dir \
+    --default-timeout=600 \
+    --retries=5 \
+    torch>=2.0.0
+
+# Устанавливаем остальные ML зависимости
+RUN pip install --no-cache-dir \
+    --default-timeout=300 \
+    --retries=5 \
+    transformers>=4.35.0 \
+    accelerate>=0.24.0 \
+    bitsandbytes>=0.41.0 \
+    optimum>=1.14.0
+
+# Копируем код приложения
+COPY app/ ./app/
+
+# Открываем порт
+EXPOSE 8008
+
+# Запускаем приложение
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8008"]
+
